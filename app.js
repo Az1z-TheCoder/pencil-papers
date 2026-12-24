@@ -31,9 +31,9 @@
   // an item is { t: 'q', id, all } (a typed question) or { t: 'scan', p, i } (a question of a scanned paper)
   function info(it) {
     if (it.t === 'scan') { const p = P.scans.find(x => x.id === it.p), q = p.qs[it.i]; return { it, scan: q, key: `${it.p}.${it.i}`, title: `${p.name}, Question ${q.n}`, tag: 'Official specimen paper', marks: q.marks }; }
-    const q = P.q[it.id], parts = q.parts.map((_, i) => i).filter(i => it.all || !q.parts[i].out); return { it, q, parts, key: it.id, title: q.title, tag: q.topic, marks: parts.reduce((a, i) => a + q.parts[i].marks, 0) };
+    const q = P.q[it.id], parts = q.parts.map((_, i) => i).filter(i => it.all || !q.parts[i].out); return { it, q, parts, key: it.id, title: q.title, tag: q.topic, marks: q.mc ? 1 : parts.reduce((a, i) => a + q.parts[i].marks, 0) };
   }
-  function got(x, sc) { const m = mark(sc, x.key); if (x.scan) return m.n || 0; return x.parts.reduce((a, i) => a + Math.min(x.q.parts[i].marks, ((m.t || {})[i] || []).length), 0); }
+  function got(x, sc) { const m = mark(sc, x.key); if (x.scan) return m.n || 0; if (x.q.mc) return m.pick === x.q.mc.a && (m.sh || sc !== 's') ? 1 : 0; return x.parts.reduce((a, i) => a + Math.min(x.q.parts[i].marks, ((m.t || {})[i] || []).length), 0); }
   const listOf = ref => { const [k, id] = [ref.slice(0, 1), ref.slice(2)];
     if (k === 's') { const s = P.sections.find(x => x.id === id); return s && { ref, name: s.title, scope: 's', items: s.items }; }
     if (k === 'o') { const p = P.scans.find(x => x.id === id); return p && { ref, name: p.name, scope: 's', items: p.qs.map((_, i) => ({ t: 'scan', p: id, i })) }; }
@@ -46,7 +46,7 @@
     try {
       if (j.format === 'pencil-papers-pack' && j.v === 1) {
         const im = j.img; delete j.img; const old = Object.keys(await everything('packs').catch(() => ({}))).includes(j.id);
-        await tx('img', 'readwrite', o => { for (const [k, u] of Object.entries(im)) { const m = /^data:(image\/(?:png|jpeg|webp));base64,/.exec(u); if (!m) continue; const s = atob(u.slice(m[0].length)), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); o.put({ t: m[1], d: a.buffer }, j.id + '|' + k); } });
+        await tx('img', 'readwrite', o => { for (const [k, u] of Object.entries(im)) { const m = /^data:(image\/(?:png|jpeg|webp|svg\+xml));base64,/.exec(u); if (!m) continue; const s = atob(u.slice(m[0].length)), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); o.put({ t: m[1], d: a.buffer }, j.id + '|' + k); } });
         await put('packs', j.id, j); packs[j.id] = j; urls.forEach(u => URL.revokeObjectURL(u)); urls.clear(); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => 0);
         P = j; set('subject', j.id); home(); toast(old ? `${j.title} is updated. Your writing is still here.` : `${j.title} is ready.`);
       } else if (j.format === 'pencil-papers-backup' && j.v === 1) {
@@ -89,13 +89,14 @@
   // ---------- timed papers ----------
   const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   function mix(t) {   // whole questions that add up to the marks of a real paper, short ones first
+    const mc = shuffle(t.mc || []).slice(0, t.mcN || 0).map(id => ({ t: 'q', id })); if (t.fixed) return mc.concat(t.fixed);
     const all = t.pool.map(id => info({ t: 'q', id })).filter(x => x.marks); let best = [], bs = 1e9;
     for (let k = 0; k < 600 && bs > 0; k++) { const s = []; let m = 0; for (const x of shuffle(all)) if (m + x.marks <= t.marks + 2) { s.push(x); m += x.marks; } const hl = s.filter(x => !x.q.sl).reduce((a, x) => a + x.marks, 0), sc = Math.max(0, Math.abs(m - t.marks) - 2) * 5 + (t.hl && hl * 2 < m ? 20 : 0) + Math.max(0, 4 - new Set(s.map(x => x.q.th)).size) * 6; if (sc < bs) { bs = sc; best = s; } }
-    return best.sort((a, b) => a.marks - b.marks).map(x => x.it);
+    return mc.concat(best.sort((a, b) => a.marks - b.marks).map(x => x.it));
   }
   function ready(id) {
     const t = P.timed.find(x => x.id === id), run = (ST[K('timed')] || []).some(x => !x.handed); const d = sheet(`<h2>${esc(t.name)}</h2><p>${esc(t.sub)}</p><p>The clock starts when you press Start. Answers and marks open after you hand in.</p>${run ? '<p><b>Another timed paper is still running. Starting this one hands it in.</b></p>' : ''}<div class="btns"><button class="main" data-go>Start</button><button data-x>Cancel</button></div>`);
-    $('[data-go]', d).onclick = () => { d.remove(); const T = (ST[K('timed')] || []).map(x => x.handed ? x : Object.assign({}, x, { handed: Date.now() })), M = { id: Date.now().toString(36), name: t.name, at: Date.now(), end: Date.now() + t.mins * 60000, items: t.pool ? mix(t) : t.items }; M.scope = 't' + M.id; set(K('timed'), T.concat(M)); openList('t:' + M.id, 0); };
+    $('[data-go]', d).onclick = () => { d.remove(); const T = (ST[K('timed')] || []).map(x => x.handed ? x : Object.assign({}, x, { handed: Date.now() })), M = { id: Date.now().toString(36), name: t.name, at: Date.now(), end: Date.now() + t.mins * 60000, items: t.pool || t.fixed ? mix(t) : t.items }; M.scope = 't' + M.id; set(K('timed'), T.concat(M)); openList('t:' + M.id, 0); };
   }
   function sheet(html) { const d = document.createElement('div'); d.className = 'dim'; d.innerHTML = `<div class="dlg" role="dialog" aria-modal="true">${html}</div>`; d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-x]')) d.remove(); }); document.body.append(d); const b = $('button', d); if (b) b.focus(); return d; }
   function handIn(auto) { const id = L.M.id; set(K('timed'), ST[K('timed')].map(x => x.id === id ? Object.assign({}, x, { handed: Date.now() }) : x)); result('t:' + id); if (auto) toast('Time is up. Your paper was handed in.'); }
@@ -127,9 +128,12 @@
     const { x } = Q, n = Q.i + 1;
     if (x.scan) return x.scan.pages.map((k, i) => `<div class="blk scan" data-b="g${i}">${img(k)}</div>`).join('') + `<div class="blk" data-b="w"><p class="wk">Space for your working</p>${space('w', 5)}</div>`;
     const q = x.q, hid = q.parts.filter((p, i) => !x.parts.includes(i) && p.lab).map(p => `(${p.lab})`), secret = L.M && !L.M.handed;
-    return `<div class="blk" data-b="s"><div class="qh"><b>${n}.</b> [Maximum mark: ${x.marks}]${secret ? '' : `<span>${esc(q.topic)}</span>`}</div>${hid.length && q.ctxin ? q.ctxin : q.ctx || ''}${(q.figs || []).map(k => img(k)).join('')}${hid.length ? `<p class="hid">Part${hid.length > 1 ? 's' : ''} ${hid.join(', ')} ${hid.length > 1 ? 'are' : 'is'} not on your final, so ${hid.length > 1 ? 'they are' : 'it is'} left out.</p>` : ''}</div>`
-      + x.parts.map(i => { const p = q.parts[i]; return `<div class="blk" data-b="p${i}">${p.pre ? `<div class="pre">${p.pre}</div>` : ''}<div class="pq">${p.lab ? `<span class="lab">(${esc(p.lab)})</span>` : ''}<div class="txt">${p.q}</div><span class="mk">[${p.marks}]</span></div>${(p.fig || []).map(k => img(k)).join('')}${space('p' + i, p.marks)}</div>`; }).join('');
+    return `<div class="blk" data-b="s"><div class="qh"><b>${n}.</b> [Maximum mark: ${x.marks}]${secret ? '' : `<span>${esc(q.topic)}</span>`}</div>${hid.length && q.ctxin ? q.ctxin : q.ctx || ''}${(q.figs || []).map(k => img(k)).join('')}${hid.length ? `<p class="hid">Part${hid.length > 1 ? 's' : ''} ${hid.join(', ')} ${hid.length > 1 ? 'are' : 'is'} not on your final, so ${hid.length > 1 ? 'they are' : 'it is'} left out.</p>` : ''}${q.mc ? options(x) : ''}</div>`
+      + (q.mc ? `<div class="blk" data-b="w"><p class="wk">Space for your working</p>${space('w', 2)}</div>` : '') + x.parts.map(i => { const p = q.parts[i]; return `<div class="blk" data-b="p${i}">${p.pre ? `<div class="pre">${p.pre}</div>` : ''}<div class="pq">${p.lab ? `<span class="lab">(${esc(p.lab)})</span>` : ''}<div class="txt">${p.q}</div><span class="mk">[${p.marks}]</span></div>${(p.fig || []).map(k => img(k)).join('')}${space('p' + i, p.marks)}</div>`; }).join('');
   }
+  const LET = 'ABCDEFGH';
+  function options(x) { const c = x.q.mc, pk = mark(L.scope, x.key).pick, row = o => c.cols ? o.map(z => `<span class="cell">${z}</span>`).join('') : `<span>${o}</span>`; return `<div class="opt${c.cols ? ' tab' : ''}">${c.cols ? `<div class="oh"><b></b>${row(c.cols)}</div>` : ''}${c.ch.map((o, i) => `<button data-pick="${i}" aria-pressed="${pk === i}"><b>${LET[i]}</b>${row(o)}</button>`).join('')}</div>`; }
+  function choose(i) { const v = Object.assign({}, mark(L.scope, Q.x.key), { pick: i }); setMark(L.scope, Q.x.key, v); $$('[data-pick]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.pick === i)); if (side === 'answer') answers($('#side .sb')); }
   async function go(i) {
     if (i < 0 || i >= L.items.length) return toast(i < 0 ? 'This is the first question.' : 'This is the last question.'); const me = ++turn; flush(); Ink.close(); const x = info(L.items[i]); Q = { i, x };
     if (!(L.M && L.M.handed)) set(K('last'), { ref: L.ref, i });
@@ -137,7 +141,7 @@
     const st = $('#stage'), pp = $('.paper', st); st.scrollTop = 0; pp.className = 'paper ' + (ST.rule || 'lines'); pp.innerHTML = paper(); math(pp); if (side) panel(side, true);
     const blocks = $$('.blk', pp).map(el => ({ el, key: K('k', L.scope, x.key, el.dataset.b), b: el.dataset.b })); const [ink] = await Promise.all([Promise.all(blocks.map(b => wait.has(b.key) ? null : get('ink', b.key))), fillImg(pp)]); if (me !== turn) return;
     blocks.forEach((b, j) => { try { b.s = ink[j] ? ink[j].map(Ink.inn) : []; } catch (e) { b.s = []; } });
-    Ink.open({ sc: st, sizer: $('.sizer', st), el: pp, blocks, save: saveInk, room: b => room(b.b, 6) }); $$('[data-more]', pp).forEach(b => { b.onclick = () => room(b.dataset.more, 8); });
+    Ink.open({ sc: st, sizer: $('.sizer', st), el: pp, blocks, save: saveInk, room: b => room(b.b, 6) }); $$('[data-more]', pp).forEach(b => { b.onclick = () => room(b.dataset.more, 8); }); $$('[data-pick]', pp).forEach(b => { b.onclick = () => choose(+b.dataset.pick); });
   }
   function room(b, n) { const s = $(`.blk[data-b="${b}"] .space`); if (!s) return; const m = Object.assign({}, mark(L.scope, Q.x.key)); m.sp = Object.assign({}, m.sp); m.sp[b] = (m.sp[b] || 0) + n; setMark(L.scope, Q.x.key, m); s.style.height = rows(+s.dataset.rows, m.sp[b]) * 34 + 'px'; }
 
@@ -146,7 +150,7 @@
     const s = $('#side'); document.body.classList.toggle('docked', side !== what || !!keep); if (side === what && !keep) { side = ''; s.hidden = true; return; } const y = keep && what !== 'answer' ? s.querySelector('.sb').scrollTop : 0; if (keep && what === 'book') return; side = what; s.hidden = false;
     s.innerHTML = `<div class="sh"><b>${{ answer: 'Answer', list: L.name, book: P.book && P.book.title }[what]}</b><button aria-label="Close">${I('x')}</button></div><div class="sb"></div>`; $('.sh button', s).onclick = () => panel(side); const b = $('.sb', s);
     if (what === 'list') { b.innerHTML = L.items.map((it, i) => { const x = info(it), g = got(x, L.scope); return `<button class="row" data-i="${i}" aria-current="${i === Q.i}"><b>${i + 1}. ${L.M && !L.M.handed ? `${x.marks} marks` : esc(x.title)}</b>${L.M && !L.M.handed ? '' : `${bar(g, x.marks)}<em>${g} / ${x.marks}</em>`}</button>`; }).join(''); $$('[data-i]', b).forEach(r => { r.onclick = () => { if (innerWidth < 1000) panel('list'); go(+r.dataset.i); }; }); }
-    else if (what === 'book') { b.innerHTML = `<select aria-label="Go to section">${P.book.secs.map((x, i) => `<option value="${i}">${esc(x.t)}</option>`).join('')}</select>${P.book.secs.map((x, i) => `<section id="bs${i}"><h3>${esc(x.t)}</h3>${x.html}</section>`).join('')}`; math(b); $('select', b).onchange = e => $('#bs' + e.target.value).scrollIntoView(); }
+    else if (what === 'book') { b.innerHTML = `<select aria-label="Go to section">${P.book.secs.map((x, i) => `<option value="${i}">${esc(x.t)}</option>`).join('')}</select>${P.book.secs.map((x, i) => `<section id="bs${i}" class="bk-body"><h3>${esc(x.t)}</h3>${x.html}</section>`).join('')}`; if (P.book.css) { const c = document.createElement('style'); c.textContent = P.book.css; b.prepend(c); } math(b); $('select', b).onchange = e => $('#bs' + e.target.value).scrollIntoView(); }
     else answers(b);
     b.scrollTop = y;
   }
@@ -157,6 +161,9 @@
       const d = m(); b.innerHTML = `<div class="give"><span>Your mark</span><button data-d="-1" aria-label="One less">−</button><b>${d.n || 0} / ${x.marks}</b><button data-d="1" aria-label="One more">+</button></div>${d.sh.a || (L.M && L.M.handed) ? x.scan.ms.map(k => img(k, 'ms')).join('') : '<button class="main wide" data-sh>Show the markscheme</button>'}`;
       fillImg(b); $$('[data-d]', b).forEach(z => { z.onclick = () => { const v = m(); v.n = Math.max(0, Math.min(x.marks, (v.n || 0) + +z.dataset.d)); up(v); $('.give b', b).textContent = `${v.n} / ${x.marks}`; }; }); if ($('[data-sh]', b)) $('[data-sh]', b).onclick = () => { const v = m(); v.sh = { a: 1 }; up(v); answers(b); }; return;
     }
+    if (x.q.mc) { const d = m(), c = x.q.mc, on = d.sh.a || (L.M && L.M.handed);
+      b.innerHTML = on ? `<p class="fin">The answer is ${LET[c.a]}. ${d.pick === c.a ? 'You chose it.' : d.pick == null ? 'You did not choose one.' : `You chose ${LET[d.pick]}.`}</p>${x.q.why ? `<p class="how">${x.q.why}</p>` : ''}<ol>${c.steps.map(z => `<li>${z}</li>`).join('')}</ol>${c.trap ? `<p><b>Why not the others:</b> ${c.trap}</p>` : ''}${(x.q.les || []).map(lesson).join('')}` : '<p class="how">Choose an answer on the page first.</p><button class="main wide" data-sh>Check my answer</button>';
+      math(b); if (!on) $('[data-sh]', b).onclick = () => { const v = m(); v.sh = { a: 1 }; up(v); answers(b); }; return; }
     const d = m(), all = L.M && L.M.handed; b.innerHTML = `${x.q.idea ? `<details><summary>Stuck? The idea behind this question</summary><div>${x.q.idea}</div></details>` : ''}${x.parts.map(i => { const p = x.q.parts[i], on = d.sh[i] || all, t = d.t[i] || [];
       return `<section class="ap"><h3>${p.lab ? `(${esc(p.lab)})` : 'Answer'} <span>${p.marks} mark${p.marks > 1 ? 's' : ''}</span></h3>${on ? `<p class="how">Tick each line you had. One tick is one mark.</p>${p.ms.map((s, j) => s.startsWith('<i>') ? `<p class="nt">${s}</p>` : `<label class="tk"><input type="checkbox" data-t="${i}.${j}" ${t.includes(j) ? 'checked' : ''}><span>${s}</span></label>`).join('')}${p.ans ? `<p class="fin">Final answer: ${p.ans}</p>` : ''}${(p.afig || []).map(k => img(k)).join('')}${p.steps && p.steps.length ? `<details open><summary>Walkthrough</summary><ol>${p.steps.map(s => `<li>${s}</li>`).join('')}</ol></details>` : ''}` : `<button class="wide" data-sh="${i}">Show the answer${p.lab ? ` to (${esc(p.lab)})` : ''}</button>`}${(p.les || []).map(lesson).join('')}</section>`; }).join('')}<div class="give"><span>Your marks</span><b>${got(x, sc)} / ${x.marks}</b></div>`;
     math(b); fillImg(b); $$('[data-sh]', b).forEach(z => { z.onclick = () => { const v = m(), y = b.scrollTop; v.sh = Object.assign({}, v.sh, { [z.dataset.sh]: 1 }); up(v); answers(b); b.scrollTop = y; }; });
