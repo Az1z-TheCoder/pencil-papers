@@ -44,7 +44,7 @@ section>.row:first-of-type,details>.row:first-of-type{border-radius:16px 16px 0 
 .tile{position:absolute;left:0;width:1000px;pointer-events:none;z-index:2}
 .blk{padding:0 64px 26px;position:relative}.blk.scan{padding:0}.blk img{display:block;max-width:100%;max-height:560px;margin:18px auto;pointer-events:none}.blk.scan img{width:1000px;max-height:none;margin:0;border-bottom:1px solid #ccc}
 .qh{margin-bottom:16px}.qh b{display:inline-block;min-width:36px}.qh span{display:block;font-size:16px;color:#666;margin:2px 0 0 36px}
-.pq{display:flex;gap:12px;margin-top:6px}.pq .lab{flex:0 0 34px}.pq .txt{flex:1}.pq .mk{align-self:flex-end}
+.pq{display:flex;gap:12px;margin-top:6px}.pq .lab{flex:none;min-width:34px;white-space:nowrap}.pq .txt{flex:1}.pq .mk{align-self:flex-end}
 .pre{margin:4px 0 14px}.hid{font-size:17px;color:#555;border-left:4px solid #bbb;padding-left:12px}.wk{color:#666;margin:22px 0 0}
 .paper table,.sb table{border-collapse:collapse;margin:14px auto}.paper th,.paper td,.sb th,.sb td{border:1px solid #000;padding:8px 14px;text-align:center}
 .space{margin:16px 0 0;border:1.5px solid #000}
@@ -74,3 +74,4 @@ section>.row:first-of-type,details>.row:first-of-type{border-radius:16px 16px 0 
 @media(min-width:1000px){body.docked .pal{left:calc(50% - 210px);max-width:calc(100vw - 436px)}body.docked .flip.r{right:414px}}
 .opt{margin:18px 0 0;display:grid;gap:8px}.opt button,.oh{display:flex;gap:16px;align-items:center;width:100%;text-align:left;font-size:21px;min-height:58px;padding:8px 16px;position:relative;z-index:3}.opt button{border:1.5px solid #c8ccd4;border-radius:12px;background:#fff}.opt button[aria-pressed=true]{border-color:var(--blue);background:#e8f0fd;box-shadow:inset 0 0 0 1.5px var(--blue)}.opt b{flex:0 0 24px}.opt .cell{flex:1;text-align:center}.oh{min-height:0;font-weight:bold}
 .ch{white-space:nowrap}.ch sub,.ch sup,.paper sub,.paper sup{font-size:.7em;line-height:0}.paper .eq{display:block;text-align:center;margin:12px 0}.rom{list-style:upper-roman;padding-left:52px}.eqs td{border:0!important}.paper .ptab td:first-child{text-align:left}
+.bands{margin:14px 0}.bands>button{display:grid;grid-template-columns:58px 1fr;gap:8px;width:100%;text-align:left;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:6px 0;background:#fff;min-height:44px}.bands>button[aria-pressed=true]{border-color:#111;box-shadow:inset 0 0 0 1px #111}.bands .seg{margin:0 0 10px}.mp{margin:10px 0}.paper h2,.paper h3{margin:18px 0 8px}
